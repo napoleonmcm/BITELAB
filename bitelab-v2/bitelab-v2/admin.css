@@ -164,3 +164,9 @@ th { font-size: .8rem; color: var(--muted); font-weight: 600; }
 .photo-actions .btn { margin-top: 0; }
 .photo-adv summary { cursor: pointer; padding: 6px 0; }
 .photo-adv input { margin-top: 6px; }
+
+/* Website photos card (Settings) */
+.site-slot { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.site-slot .photo-preview { min-height: 96px; align-self: start; }
+.site-slot .photo-preview img { max-height: 120px; }
+.site-slot-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

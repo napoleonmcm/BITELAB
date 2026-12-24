@@ -65,6 +65,7 @@
     $("#s-fee").value = settings.delivery_fee ?? 500;
     const b = settings.bank || {};
     $("#s-bank").value = b.name || ""; $("#s-num").value = b.number || ""; $("#s-acct").value = b.accountName || "";
+    renderSitePhotos();
   }
 
   /* ---------- Orders ---------- */
@@ -203,6 +204,61 @@
           <label class="switch"><input type="checkbox" data-avail="${esc(m.id)}"${m.available ? " checked" : ""}><span aria-hidden="true"></span><span class="sr">${esc(m.name)} on the website</span></label>
           <button class="btn btn-ghost small-btn" type="button" data-edit="${esc(m.id)}">Edit</button>
         </li>`).join("")}</ul></div>`).join("") || `<div class="empty"><p>No menu items yet.</p></div>`;
+  }
+
+  /* ---------- Website photos (home plate, noodles band, team) ---------- */
+  const SITE_SLOTS = [
+    { key: "hero", title: "Home page: the big plate photo", hint: "Square, shot from directly above. Shown in a round plate." },
+    { key: "noodles", title: "Home page: noodles photo", hint: "Square. Shown in a circle on the yellow noodles band." },
+    { key: "team", title: "Team or kitchen photo", hint: "Portrait works best. Shown on the home page and the About page." }
+  ];
+  const siteStatus = {};
+  const siteImages = () => (settings.site_images && typeof settings.site_images === "object" ? settings.site_images : {});
+  const uploadMsg = e => /bucket/i.test(e?.message || "") ? "Photo storage isn't set up yet. Run the photo setup in Supabase first."
+    : e?.message === "too_big" ? "That photo is too large. Try a smaller one." : "Couldn't upload. Check your connection and try again.";
+  function renderSitePhotos() {
+    const host = $("#site-photos"); if (!host) return;
+    const imgs = siteImages();
+    host.innerHTML = `<h2>Website photos</h2><p class="muted small">The big photos on the website pages. Changes show on the site straight away. Removing a photo goes back to the site's standard photo.</p>` +
+      SITE_SLOTS.map(s => {
+        const url = imgs[s.key];
+        return `<div class="site-slot">
+          <div class="photo-preview">${url ? `<img src="${esc(url)}" alt="">` : `<span class="muted small">Standard photo</span>`}</div>
+          <div class="site-slot-info">
+            <p><strong>${s.title}</strong></p><p class="muted small">${s.hint}</p>
+            <input type="file" accept="image/*" hidden data-site-file="${s.key}">
+            <div class="photo-actions">
+              <button class="btn btn-ghost small-btn" type="button" data-site-pick="${s.key}">${url ? "Change photo" : "Add photo"}</button>
+              ${url ? `<button class="btn btn-danger small-btn" type="button" data-site-remove="${s.key}">Remove photo</button>` : ""}
+            </div>
+            <p class="muted small" role="status">${esc(siteStatus[s.key] || "")}</p>
+          </div></div>`;
+      }).join("");
+  }
+  // file = a photo to use, or null to remove the current one. Saves straight away.
+  async function changeSitePhoto(slot, file) {
+    const imgs = { ...siteImages() }, old = imgs[slot];
+    const say = t => { siteStatus[slot] = t; renderSitePhotos(); };
+    let url = null;
+    if (file) {
+      if (!/^image\//.test(file.type)) return say("Choose a photo (JPG or PNG).");
+      say("Uploading…");
+      try {
+        const { blob, ext, type } = await shrinkImage(file);
+        const name = `${Date.now()}-site-${slot}.${ext}`;
+        const { error } = await sb.storage.from(BUCKET).upload(name, blob, { contentType: type, cacheControl: "31536000" });
+        if (error) throw error;
+        url = sb.storage.from(BUCKET).getPublicUrl(name).data.publicUrl;
+      } catch (e) { return say(uploadMsg(e)); }
+      imgs[slot] = url;
+    } else delete imgs[slot];
+    const { error } = await sb.from("settings").upsert([{ key: "site_images", value: imgs }]);
+    if (error) { if (url) removeFromBucket([url]); return say("Couldn't save. Try again."); }
+    settings.site_images = imgs;
+    siteStatus[slot] = file ? "Done. The new photo is live on the website." : "Removed. The site's standard photo is showing.";
+    renderSitePhotos();
+    removeFromBucket([old]);
+    toast(file ? "Website photo updated" : "Website photo removed");
   }
 
   /* ---------- Photos (Supabase Storage bucket "menu-images") ---------- */
@@ -519,6 +575,12 @@
     if (t.closest("#add-item-btn")) openItem(null);
     const ed = t.closest("[data-edit]"); if (ed) openItem(ed.dataset.edit);
     if (t.closest("#photo-pick")) $("#i-file").click();
+    const sp = t.closest("[data-site-pick]"); if (sp) $(`[data-site-file="${sp.dataset.sitePick}"]`).click();
+    const sr = t.closest("[data-site-remove]");
+    if (sr) {
+      if (!sr.classList.contains("confirm")) { sr.classList.add("confirm"); sr.textContent = "Tap again to remove"; return; }
+      changeSitePhoto(sr.dataset.siteRemove, null);
+    }
     if (t.closest("#photo-remove")) { $("#i-image").value = ""; $("#photo-status").textContent = "The photo will be removed when you tap Save changes."; photoPreview(); }
     if (t.closest("#sheet-close") || t === $("#scrim")) closeSheet();
     if (t.closest("#csv-btn")) downloadCSV();
@@ -536,6 +598,7 @@
   });
   document.addEventListener("change", e => {
     if (e.target.id === "i-file") { pickPhoto(e.target.files[0]); return; }
+    if (e.target.dataset?.siteFile) { changeSitePhoto(e.target.dataset.siteFile, e.target.files[0]); return; }
     const s = e.target.closest("[data-status-for]");
     if (s) { const id = +s.dataset.statusFor; updateOrder(id, { status: s.value }, `Status: ${s.value}`); }
     const av = e.target.closest("[data-avail]");
@@ -563,6 +626,11 @@
   document.addEventListener("input", e => { if (e.target.id === "i-image") photoPreview(); });
   $("#order-search").addEventListener("input", e => { search = e.target.value.trim(); renderOrders(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
+
+  // Card for the website photos, placed under the delivery/bank form in Settings
+  const sitePhotosCard = document.createElement("div");
+  sitePhotosCard.className = "card"; sitePhotosCard.id = "site-photos";
+  $("#settings-form").after(sitePhotosCard);
 
   init();
 })();

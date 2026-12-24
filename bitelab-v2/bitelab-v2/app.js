@@ -63,6 +63,17 @@ const SAMPLE_PHOTOS = {
   "combo-serene.png": U("1643473806845-485d1f11688c"),
   "team.png": U("1765584829997-12ab011bb5b3")
 };
+// Website photos chosen in the dashboard: { hero, noodles, team } -> image links
+let SITE_IMAGES = {};
+// Each of these <img> tags waits here (no src yet) until the database has answered, so the standard photo never flashes before yours.
+function applySiteImages() {
+  document.querySelectorAll("img[data-site-image]").forEach(img => {
+    if (img.dataset.siteReady) return;
+    const custom = SITE_IMAGES[img.dataset.siteImage];
+    img.src = /^https?:\/\//.test(custom || "") ? custom : (img.dataset.defaultSrc || "");
+    img.dataset.siteReady = "1";
+  });
+}
 const samplePhoto = file => CONFIG.useSamplePhotos ? SAMPLE_PHOTOS[file] : null;
 
 /* ========================================================= */
@@ -71,7 +82,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const naira = n => "₦" + Number(n || 0).toLocaleString("en-NG");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
-const BASKET_SVG = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16l-1.6 10.5a1.5 1.5 0 0 1-1.5 1.3H7.1a1.5 1.5 0 0 1-1.5-1.3z"/><path d="M8 9l4-5 4 5M9 13v4M12 13v4M15 13v4"/></svg>`;
+const BASKET_SVG = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.5 12h-11z"/><path d="M9 8a3 3 0 0 1 6 0"/><path d="M12 11.5v5M9.5 14h5"/></svg>`;
 const byId = id => MENU.find(m => m.id === id);
 const sorted = list => [...list].sort((a, b) => (a.sort ?? 100) - (b.sort ?? 100));
 
@@ -96,6 +107,7 @@ async function loadFromDatabase() {
     if (!setRes.error) for (const row of setRes.data || []) {
       if (row.key === "delivery_fee") CONFIG.deliveryFee = Number(row.value) || 0;
       if (row.key === "bank" && row.value) CONFIG.bank = row.value;
+      if (row.key === "site_images" && row.value && typeof row.value === "object") SITE_IMAGES = row.value;
     }
   } catch (e) { /* keep the built-in menu */ }
 }
@@ -128,6 +140,7 @@ function wireImage(img) {
 }
 function wireImages(root = document) {
   root.querySelectorAll("img[data-fallback]").forEach(img => {
+    if (img.dataset.siteImage && !img.dataset.siteReady) return; // waits for applySiteImages()
     if (!img.dataset.wired && img.getAttribute("src")?.startsWith("images/")) {
       const s = samplePhoto(img.getAttribute("src").replace("images/", ""));
       if (s) img.src = s;
@@ -158,7 +171,7 @@ function renderCombos() {
         ${optionSelect(c)}
         <div class="card-foot">
           <span class="price-big">${naira(c.price)}</span>
-          <button class="basket-add" type="button" data-add="${esc(c.id)}" aria-label="Add ${esc(c.name)} combo to order">${BASKET_SVG}</button>
+          <button class="basket-add" type="button" data-add="${esc(c.id)}" aria-label="Add ${esc(c.name)} combo to order">${BASKET_SVG}<span>Add</span></button>
         </div>
       </div>
     </article>`).join("");
@@ -175,7 +188,7 @@ function unitHTML(m) {
         <p>${esc(m.description)}</p>
         ${m.options?.length ? `<select id="opt-${esc(m.id)}" aria-label="${esc(m.option_label || "Option")} for ${esc(m.name)}">${m.options.map(o => `<option>${esc(o)}</option>`).join("")}</select>` : ""}
       </div>
-      <button class="basket-add" type="button" data-add="${esc(m.id)}" aria-label="Add ${esc(m.name)} to order">${BASKET_SVG}</button>
+      <button class="basket-add" type="button" data-add="${esc(m.id)}" aria-label="Add ${esc(m.name)} to order">${BASKET_SVG}<span>Add</span></button>
     </li>`;
 }
 
@@ -490,7 +503,7 @@ toggle?.addEventListener("click", () => {
 });
 
 /* ---------- Boot ---------- */
-function renderAll() { renderCombos(); renderUnits(); reconcileBasket(); renderBasket(false); fillBank(); }
+function renderAll() { applySiteImages(); renderCombos(); renderUnits(); reconcileBasket(); renderBasket(false); fillBank(); }
 
 drawCoins();
 fillConfig();

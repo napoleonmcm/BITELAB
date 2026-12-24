@@ -69,7 +69,7 @@
       <div class="wave-plate" aria-hidden="true">
         <div class="floaters"><span class="f1"></span><span class="f2"></span><span class="f3"></span><span class="f4"></span><span class="f5"></span></div>
         <div class="plate">
-          <picture class="plate-photo"><img src="images/hero-frittata.png" alt="" data-fallback="plate-art"></picture>
+          <picture class="plate-photo"><img data-default-src="images/hero-frittata.png" data-site-image="hero" alt="" data-fallback="plate-art"></picture>
             <svg class="plate-art" viewBox="0 0 400 400">
               <defs>
                 <radialGradient id="egg" cx="45%" cy="40%" r="60%">
@@ -129,7 +129,7 @@
     <div class="wrap noodles-grid">
       <div class="noodles-media media">
         <div class="art"><svg aria-hidden="true"><use href="#i-noodles"/></svg></div>
-        <img src="images/stir-fried-noodles.png" alt="A plate of stir-fried noodles with egg" data-fallback="keep-art" loading="lazy">
+        <img data-default-src="images/stir-fried-noodles.png" data-site-image="noodles" alt="A plate of stir-fried noodles with egg" data-fallback="keep-art" loading="lazy">
       </div>
       <div class="noodles-copy">
         <h2 id="noodles-title">Build your noodles</h2>
@@ -169,7 +169,7 @@
     <div class="wrap story-grid">
       <div class="story-media media">
         <div class="art"><svg aria-hidden="true"><use href="#i-frittata"/></svg></div>
-        <img src="images/team.png" alt="The Bite Lab team in the kitchen" data-fallback="keep-art" loading="lazy">
+        <img data-default-src="images/team.png" data-site-image="team" alt="The Bite Lab team in the kitchen" data-fallback="keep-art" loading="lazy">
       </div>
       <div class="story-copy">
         <h2>Started by students, cooked for Nnewi</h2>
@@ -224,7 +224,8 @@
 </a>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="supabase.js"></script>
+<script>window.supabase || document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"><\/script>')</script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>
