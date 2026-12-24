@@ -11,6 +11,7 @@
 
   let sb = null, orders = [], menu = [], settings = {}, filter = "active", period = "today", search = "";
   let audioCtx = null, channel = null, pollTimer = null;
+  let photo = null; // photo bookkeeping while the item editor is open
 
   /* ---------- Screens ---------- */
   const screens = ["screen-setup", "screen-login", "screen-reset", "screen-denied"];
@@ -204,10 +205,79 @@
         </li>`).join("")}</ul></div>`).join("") || `<div class="empty"><p>No menu items yet.</p></div>`;
   }
 
+  /* ---------- Photos (Supabase Storage bucket "menu-images") ---------- */
+  const BUCKET = "menu-images";
+  const storagePath = url => { const m = String(url || "").match(/\/storage\/v1\/object\/public\/menu-images\/([^?#]+)/); return m ? decodeURIComponent(m[1]) : null; };
+  async function removeFromBucket(urls) {
+    const paths = [...new Set(urls.map(storagePath).filter(Boolean))];
+    if (!paths.length) return;
+    try { await sb.storage.from(BUCKET).remove(paths); } catch (e) { /* a leftover file is harmless */ }
+  }
+  function loadImage(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); res(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("unreadable")); };
+      img.src = url;
+    });
+  }
+  // Shrinks the photo on the phone first so uploads are quick and the site stays fast. PNGs stay PNG (cut-outs keep their transparency).
+  async function shrinkImage(file) {
+    const img = await loadImage(file), png = file.type === "image/png";
+    for (const max of [900, 700, 500]) {
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, png ? "image/png" : "image/jpeg", 0.85));
+      if (blob && blob.size <= 1.5e6) return { blob, ext: png ? "png" : "jpg", type: png ? "image/png" : "image/jpeg" };
+    }
+    throw new Error("too_big");
+  }
+  function photoPreview() {
+    const v = $("#i-image").value.trim(), box = $("#photo-preview");
+    if (/^https?:\/\//.test(v)) box.innerHTML = `<img src="${esc(v)}" alt="Current photo">`;
+    else box.innerHTML = `<span class="muted small">${v ? "Using the photo file “" + esc(v) + "” that comes with the site" : "No photo yet. The menu shows a drawing instead."}</span>`;
+    $("#photo-pick").textContent = v ? "Change photo" : "Add photo";
+    $("#photo-remove").hidden = !v;
+  }
+  async function pickPhoto(file) {
+    if (!file || !photo) return;
+    const status = $("#photo-status"), saveBtn = $("#item-form button[type=submit]");
+    if (!/^image\//.test(file.type)) { status.textContent = "Choose a photo (JPG or PNG)."; return; }
+    status.textContent = "Uploading…"; saveBtn.disabled = true;
+    let url = null, msg = "";
+    try {
+      const { blob, ext, type } = await shrinkImage(file);
+      const name = `${Date.now()}-${slugify($("#i-name").value || "item")}.${ext}`;
+      const { error } = await sb.storage.from(BUCKET).upload(name, blob, { contentType: type, cacheControl: "31536000" });
+      if (error) throw error;
+      url = sb.storage.from(BUCKET).getPublicUrl(name).data.publicUrl;
+    } catch (e) {
+      msg = /bucket/i.test(e?.message || "") ? "Photo storage isn't set up yet. Run the photo setup in Supabase first."
+        : e?.message === "too_big" ? "That photo is too large. Try a smaller one."
+        : "Couldn't upload. Check your connection and try again.";
+    }
+    if (!photo || !$("#photo-status")) { if (url) removeFromBucket([url]); return; } // the editor was closed meanwhile
+    if (url) { photo.uploaded.push(url); $("#i-image").value = url; $("#photo-status").textContent = "Photo ready. Tap Save changes to keep it."; }
+    else $("#photo-status").textContent = msg;
+    $("#item-form button[type=submit]").disabled = false; photoPreview(); $("#i-file").value = "";
+  }
+  // After a successful save: delete photo files the item no longer uses.
+  async function finalizePhotos(finalUrl) {
+    if (!photo) return;
+    const stale = [photo.original, ...photo.uploaded].filter(u => u && u !== finalUrl);
+    photo = null;
+    await removeFromBucket(stale);
+  }
+  // Editor closed without saving: delete photos uploaded during this edit.
+  function discardPhotos() { if (!photo) return; const u = photo.uploaded; photo = null; removeFromBucket(u); }
+
   function slugify(s) { return s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").slice(0, 40) || "item"; }
   function openItem(id) {
     const m = id ? menu.find(x => x.id === id) : { id: "", kind: "item", section: "main", builder: {}, name: "", price: "", description: "", contents: [], options: [], option_label: "", badge: "", available: true, image: "", sort: (menu.at(-1)?.sort || 100) + 10 };
     $("#sheet-title").textContent = id ? "Edit item" : "Add item";
+    photo = { original: m.image || "", uploaded: [] };
     $("#sheet-body").innerHTML = `
       <form id="item-form" class="form" novalidate data-id="${esc(m.id)}">
         <label for="i-name">Name</label><input id="i-name" required value="${esc(m.name)}">
@@ -227,13 +297,25 @@
           <p class="muted small">Leave both empty for normal items.</p>
         </fieldset>
         <label for="i-badge">Badge (optional)</label><input id="i-badge" placeholder="e.g. New" value="${esc(m.badge)}">
-        <label for="i-image">Photo file name or link</label><input id="i-image" placeholder="e.g. yoghurt.png" value="${esc(m.image)}">
+        <p class="label">Photo</p>
+        <div class="photo-box">
+          <div class="photo-preview" id="photo-preview"></div>
+          <input type="file" id="i-file" accept="image/*" hidden>
+          <div class="photo-actions">
+            <button class="btn btn-ghost small-btn" type="button" id="photo-pick">Add photo</button>
+            <button class="btn btn-danger small-btn" type="button" id="photo-remove" hidden>Remove photo</button>
+          </div>
+          <p class="muted small" id="photo-status" role="status"></p>
+          <details class="photo-adv"><summary class="muted small">Use a file name or link instead</summary>
+            <input id="i-image" placeholder="e.g. yoghurt.png or https://…" value="${esc(m.image)}"></details>
+        </div>
         <label for="i-sort">Position (lower shows first)</label><input id="i-sort" type="number" value="${esc(m.sort)}">
         <label class="check"><input type="checkbox" id="i-avail"${m.available ? " checked" : ""}> Show on the website</label>
         <p class="err" id="item-err" hidden></p>
         <button class="btn btn-red btn-block" type="submit">${id ? "Save changes" : "Add to menu"}</button>
         ${id ? `<button class="btn btn-danger btn-block" type="button" id="del-item">Delete item</button>` : ""}
       </form>`;
+    photoPreview();
     openSheet();
   }
   async function saveItem(form) {
@@ -264,7 +346,7 @@
     if (res.error) { err.textContent = "Couldn't save: " + res.error.message; err.hidden = false; return; }
     const i = menu.findIndex(m => m.id === id);
     if (i >= 0) menu[i] = res.data; else menu.push(res.data);
-    menu.sort((a, b) => a.sort - b.sort); renderMenu(); closeSheet(); toast(`${name} saved`);
+    menu.sort((a, b) => a.sort - b.sort); renderMenu(); await finalizePhotos(row.image); closeSheet(); toast(`${name} saved`);
   }
 
   /* ---------- Sales ---------- */
@@ -327,7 +409,7 @@
   /* ---------- Sheet ---------- */
   let lastFocus = null;
   function openSheet() { lastFocus = document.activeElement; $("#scrim").hidden = false; $("#sheet").hidden = false; document.body.classList.add("locked"); setTimeout(() => $("#sheet-close").focus(), 30); }
-  function closeSheet() { $("#scrim").hidden = true; $("#sheet").hidden = true; document.body.classList.remove("locked"); lastFocus?.focus?.(); }
+  function closeSheet() { discardPhotos(); $("#scrim").hidden = true; $("#sheet").hidden = true; document.body.classList.remove("locked"); lastFocus?.focus?.(); }
 
   /* ---------- New-order alerts ---------- */
   function beep() {
@@ -383,7 +465,13 @@
 
   async function init() {
     // CONFIG comes from config.js (a top-level const, so it is not on window)
-    if (typeof CONFIG === "undefined" || !CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey || !window.supabase?.createClient) { show("screen-setup"); return; }
+    if (typeof CONFIG === "undefined" || !CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey) { show("screen-setup"); return; }
+    if (!window.supabase?.createClient) {
+      const sm = $("#setup-msg"), sh = $("#screen-setup h1");
+      if (sm) sm.textContent = "The dashboard could not load its helper file. Check your internet, turn off any ad blocker or VPN, open this page in Chrome or Safari (not inside WhatsApp), then reload.";
+      if (sh) sh.textContent = "Dashboard could not start";
+      show("screen-setup"); return;
+    }
     sb = window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey);
     sb.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") show("screen-reset");
@@ -430,6 +518,8 @@
     if (t.closest("#add-order-btn")) openAddOrder();
     if (t.closest("#add-item-btn")) openItem(null);
     const ed = t.closest("[data-edit]"); if (ed) openItem(ed.dataset.edit);
+    if (t.closest("#photo-pick")) $("#i-file").click();
+    if (t.closest("#photo-remove")) { $("#i-image").value = ""; $("#photo-status").textContent = "The photo will be removed when you tap Save changes."; photoPreview(); }
     if (t.closest("#sheet-close") || t === $("#scrim")) closeSheet();
     if (t.closest("#csv-btn")) downloadCSV();
     const st = t.closest("[data-step]");
@@ -440,10 +530,12 @@
       const id = $("#item-form").dataset.id;
       const { error } = await sb.from("menu_items").delete().eq("id", id);
       if (error) { toast("Couldn't delete. Switch it off instead."); return; }
+      const gone = menu.find(m => m.id === id); removeFromBucket([gone?.image, ...(photo?.uploaded || [])]); photo = null;
       menu = menu.filter(m => m.id !== id); renderMenu(); closeSheet(); toast("Item deleted");
     }
   });
   document.addEventListener("change", e => {
+    if (e.target.id === "i-file") { pickPhoto(e.target.files[0]); return; }
     const s = e.target.closest("[data-status-for]");
     if (s) { const id = +s.dataset.statusFor; updateOrder(id, { status: s.value }, `Status: ${s.value}`); }
     const av = e.target.closest("[data-avail]");
@@ -468,6 +560,7 @@
     const { error } = await sb.from("settings").upsert([{ key: "delivery_fee", value: fee }, { key: "bank", value: bank }]);
     if (error) toast("Couldn't save settings."); else { settings.delivery_fee = fee; settings.bank = bank; toast("Settings saved"); }
   });
+  document.addEventListener("input", e => { if (e.target.id === "i-image") photoPreview(); });
   $("#order-search").addEventListener("input", e => { search = e.target.value.trim(); renderOrders(); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
 

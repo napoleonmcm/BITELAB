@@ -155,3 +155,12 @@ th { font-size: .8rem; color: var(--muted); font-weight: 600; }
 
 .builder-fields { border: 1.5px dashed var(--line); border-radius: 14px; padding: 4px 12px 12px; margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .builder-fields legend { font-weight: 700; font-size: .9rem; padding: 0 6px; }
+
+/* Photos in the item editor */
+.photo-box { border: 1.5px dashed var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.photo-preview { min-height: 120px; display: grid; place-items: center; background: var(--bg); border-radius: 12px; overflow: hidden; text-align: center; padding: 6px; }
+.photo-preview img { max-width: 100%; max-height: 200px; object-fit: contain; display: block; }
+.photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-actions .btn { margin-top: 0; }
+.photo-adv summary { cursor: pointer; padding: 6px 0; }
+.photo-adv input { margin-top: 6px; }
