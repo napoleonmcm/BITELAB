@@ -20,8 +20,8 @@ const CONFIG = {
 
   // Online database (Supabase). Leave empty to run without the dashboard.
   // Settings > API in your Supabase project: "Project URL" and the "anon public" key.
-  supabaseUrl: "https://igwrycjdinavpsuxpitr.supabase.co",
-  supabaseAnonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlnd3J5Y2pkaW5hdnBzdXhwaXRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4MDEyODAsImV4cCI6MjEwNzM3NzI4MH0.t1F2SRy4_5jy3vWJWbn8TPJlJFeymIJAr9CYVyZNUlQ",
+    supabaseUrl: "https://rqpkdxckgzkdsasnbrvb.supabase.co",
+  supabaseAnonKey: "sb_publishable_2mdQoxXsyaQ3JoBMxFsGJg_iT751bff",
 
   // true = show free sample photos from Unsplash until your own photos are in /images
   useSamplePhotos: true
